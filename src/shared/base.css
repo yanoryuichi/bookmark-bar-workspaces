@@ -1,0 +1,114 @@
+@import '@fontsource-variable/noto-sans-jp';
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --line: #d8dee4;
+  --accent: #2563eb;
+  --accent-bg: #eff4ff;
+  --warn: #9a6700;
+  --warn-bg: #fff8c5;
+  --error: #cf222e;
+  --error-bg: #ffebe9;
+  --ok: #1a7f37;
+  --ok-bg: #dafbe1;
+  --radius: 6px;
+  font-family: 'Noto Sans JP Variable', 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1f22;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --line: #3d444d;
+    --accent: #6ea8fe;
+    --accent-bg: #1c2a44;
+    --warn: #e3b341;
+    --warn-bg: #3a2f12;
+    --error: #ff7b72;
+    --error-bg: #3d1a1a;
+    --ok: #56d364;
+    --ok-bg: #12301b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+select,
+input[type='text'] {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 3px 6px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.notice {
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  margin: 8px 0;
+  white-space: normal;
+}
+.notice.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.notice.error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.notice.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.notice.info {
+  background: var(--accent-bg);
+}
+.notice ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}

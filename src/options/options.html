@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bookmark Bar Workspaces — 設定</title>
+    <link rel="stylesheet" href="../shared/base.css" />
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="masthead-inner">
+        <div class="masthead-brand">
+          <img src="/icons/icon48.png" width="40" height="40" alt="" />
+          <div>
+            <p class="product-name">Bookmark Bar Workspaces</p>
+            <h1>設定</h1>
+          </div>
+        </div>
+        <p id="current-workspace" class="masthead-workspace" aria-live="polite" hidden>
+          <span>現在のワークスペース：</span><strong id="current-workspace-name"></strong>
+        </p>
+      </div>
+    </header>
+    <div class="page">
+      <nav class="navigation" aria-label="設定メニュー">
+        <a href="#layout">ワークスペース</a>
+        <a href="#bar-layout">ブックマークバー</a>
+        <a href="#backups">バックアップ・復元</a>
+        <a href="#notes">注意事項</a>
+      </nav>
+      <main>
+        <section id="status-section" class="status-card" aria-label="現在の状態" hidden></section>
+        <section id="layout" class="panel" aria-labelledby="layout-heading">
+          <h2 id="layout-heading">ワークスペース</h2>
+          <div id="setup"></div>
+          <details id="assignment" class="workspace-assignment" hidden>
+            <summary>ワークスペースを指定しなおす</summary>
+            <div id="reassign"></div>
+          </details>
+          <section
+            id="workspace-status"
+            class="workspace-status"
+            aria-label="ワークスペースの状態"
+            hidden
+          ></section>
+        </section>
+        <section id="bar-layout" class="panel" aria-labelledby="bar-layout-heading" hidden>
+          <h2 id="bar-layout-heading">ブックマークバー</h2>
+          <div id="bar-layout-editor"></div>
+        </section>
+        <section id="backups" class="panel" aria-labelledby="backups-heading" hidden>
+          <h2 id="backups-heading">バックアップ・復元</h2>
+          <div id="backup"></div>
+        </section>
+        <section id="notes" class="panel" aria-labelledby="notes-heading" hidden>
+          <h2 id="notes-heading">注意事項</h2>
+          <ul class="notes">
+            <li>
+              別の PC で切り替えた後は、Chrome
+              のブックマーク同期が反映されたことを確認し、切り替え前に「ワークスペース」タブの「ワークスペースを指定しなおす」で確認してください。
+            </li>
+            <li>
+              拡張機能は Chrome 同期の完了や他の PC
+              の動作を確実には検出できません。警告がないことは所属先が正しいことの保証ではありません。
+            </li>
+            <li>同期を利用している場合、切り替えや復元の結果は他の PC にも反映され得ます。</li>
+            <li>
+              拡張機能を削除すると、設定と自動バックアップは失われます。定期的にバックアップファイルを保存してください。
+            </li>
+          </ul>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast">
+      <div id="toast-message" class="toast-message" role="status"></div>
+      <button
+        id="toast-dismiss"
+        class="toast-dismiss"
+        type="button"
+        aria-label="通知を閉じる"
+        hidden
+      >
+        ×
+      </button>
+    </div>
+    <script type="module" src="./options.ts"></script>
+  </body>
+</html>

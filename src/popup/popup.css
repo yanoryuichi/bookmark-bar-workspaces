@@ -1,0 +1,76 @@
+:root {
+  font-size: 16px;
+}
+
+body {
+  width: 340px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 1rem;
+}
+h1 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.list {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.list button {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.list button:hover:not(:disabled):not(.active) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+}
+.list button.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.workspace-name {
+  flex: 1;
+  min-width: 0;
+}
+.list .badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--bg);
+  font-size: 0.875rem;
+}
+hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 8px 0;
+}
+.links {
+  display: flex;
+  justify-content: flex-end;
+}
+.links button {
+  min-height: 36px;
+  border: none;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+}
+.links button:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+.progress {
+  color: var(--accent);
+}
