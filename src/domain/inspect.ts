@@ -241,7 +241,7 @@ export function inspect(
   ) {
     issues.push({
       code: 'ACTIVE_MISSING',
-      message: `選択中のワークスペース${name ? q(name) : ''}が格納フォルダー内に見つかりません。現在のバーの所属先を「再指定」で確認してください。`,
+      message: `選択中のワークスペース${name ? q(name) : ''}が格納フォルダー内に見つかりません。現在のブックマークバーの所属ワークスペースを「再指定」で確認してください。`,
     });
   } else {
     result.active = active;

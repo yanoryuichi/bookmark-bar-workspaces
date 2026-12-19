@@ -17,6 +17,38 @@ async function load(): Promise<void> {
 }
 
 const openOptions = () => void chrome.runtime.openOptionsPage();
+byId('open-options').addEventListener('click', openOptions);
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function checkIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '3');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
+const AVATAR_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0891b2', '#ca8a04'];
+function avatar(id: string, label: string): HTMLElement {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const el = h(
+    'span',
+    { class: 'avatar', 'aria-hidden': 'true' },
+    (Array.from(label.trim())[0] ?? '?').toUpperCase(),
+  );
+  el.style.setProperty('--hue', AVATAR_COLORS[hash % AVATAR_COLORS.length] ?? 'currentColor');
+  return el;
+}
 
 function notice(kind: string, text: string, issues: { message: string }[] = []): HTMLElement {
   return h(
@@ -86,16 +118,14 @@ function render(status: Status): void {
             class: active ? 'active' : '',
             disabled: disabled && !active,
             'aria-pressed': String(active),
-            onclick: () => void select(ws.id, active, status.state),
+            onclick: () => void select(ws.id, ws.label, active, status.state),
           },
+          avatar(ws.id, ws.label),
           h('span', { class: 'workspace-name' }, ws.label),
-          active
-            ? h(
-                'span',
-                { class: 'badge' },
-                status.state === 'inconsistent' ? '選択中・未確認' : '選択中',
-              )
+          active && status.state === 'inconsistent'
+            ? h('span', { class: 'unconfirmed' }, '未確認')
             : null,
+          active ? h('span', { class: 'check', title: '選択中' }, checkIcon()) : null,
         ),
       ),
     );
@@ -103,12 +133,15 @@ function render(status: Status): void {
   if (status.workspaces.length === 0) {
     main.append(notice('warn', '格納フォルダーにワークスペース（フォルダー）がありません。'));
   }
-  main.append(list, h('hr'));
-
-  main.append(h('div', { class: 'links' }, h('button', { onclick: openOptions }, '設定')));
+  main.append(list);
 }
 
-async function select(id: string, active: boolean, state: Status['state']): Promise<void> {
+async function select(
+  id: string,
+  label: string,
+  active: boolean,
+  state: Status['state'],
+): Promise<void> {
   // 現在のワークスペースの再選択は何もしない（不整合警告も解除しない）
   if (active || processing || state !== 'ready') return;
   processing = true;
@@ -119,7 +152,9 @@ async function select(id: string, active: boolean, state: Status['state']): Prom
   await load();
   try {
     const res = await call('switchWorkspace', { targetId: id });
-    message = res.switched ? { kind: 'ok', text: '切り替えました。' } : null;
+    message = res.switched
+      ? { kind: 'ok', text: `ブックマークバーを「${label || '(無題)'}」に切り替えました` }
+      : null;
   } catch (e) {
     message = { kind: 'error', text: e instanceof Error ? e.message : String(e) };
   } finally {

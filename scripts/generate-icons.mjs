@@ -1,5 +1,5 @@
 // Generates simple PNG icons without external dependencies.
-// Design: rounded blue square with three stacked "bars", the top one highlighted.
+// Design: rounded blue square with three stacked "bars", the top one highlighted in a deeper blue.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
@@ -31,9 +31,9 @@ function render(size) {
     const cy = Math.min(Math.max(v, r), 1 - r);
     if (Math.hypot(u - cx, v - cy) > r) return [0, 0, 0, 0];
     const inBar = (top) => u > 0.2 && u < 0.8 && v > top && v < top + 0.13;
-    if (inBar(0.22)) return [255, 214, 102, 255];
+    if (inBar(0.22)) return [37, 99, 235, 255];
     if (inBar(0.44) || inBar(0.66)) return [255, 255, 255, 255];
-    return [37, 99, 235, 255];
+    return [96, 165, 250, 255];
   };
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) {

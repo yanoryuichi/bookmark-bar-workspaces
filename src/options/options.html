@@ -38,12 +38,6 @@
             <summary>ワークスペースを指定しなおす</summary>
             <div id="reassign"></div>
           </details>
-          <section
-            id="workspace-status"
-            class="workspace-status"
-            aria-label="ワークスペースの状態"
-            hidden
-          ></section>
         </section>
         <section id="bar-layout" class="panel" aria-labelledby="bar-layout-heading" hidden>
           <h2 id="bar-layout-heading">ブックマークバー</h2>
@@ -81,7 +75,15 @@
         aria-label="通知を閉じる"
         hidden
       >
-        ×
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M4 4l8 8M12 4l-8 8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </svg>
       </button>
     </div>
     <script type="module" src="./options.ts"></script>
