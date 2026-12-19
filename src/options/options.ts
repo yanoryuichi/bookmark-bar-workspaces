@@ -18,7 +18,6 @@ const toastDismiss = byId('toast-dismiss');
 const currentWorkspaceEl = byId('current-workspace');
 const currentWorkspaceNameEl = byId('current-workspace-name');
 const statusEl = byId('status-section');
-const workspaceStatusEl = byId('workspace-status');
 const setupEl = byId('setup');
 const barLayoutEl = byId('bar-layout-editor');
 const assignmentEl = byId<HTMLDetailsElement>('assignment');
@@ -56,12 +55,33 @@ function sameSettings(a: Status['settings'] | undefined, b: Status['settings']):
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let toastAnimation: Animation | undefined;
 
-function dismissToast(): void {
-  clearTimeout(toastTimer);
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function hideToast(): void {
   toastAnimation?.cancel();
+  toastAnimation = undefined;
   delete toast.dataset.kind;
   clear(toastMessage);
   toastDismiss.hidden = true;
+}
+
+function dismissToast(): void {
+  clearTimeout(toastTimer);
+  if (!toast.dataset.kind) return;
+  if (reducedMotion()) {
+    hideToast();
+    return;
+  }
+  toastAnimation?.cancel();
+  const out = toast.animate(
+    [
+      { opacity: 1, transform: 'translateY(0)' },
+      { opacity: 0, transform: 'translateY(-16px)' },
+    ],
+    { duration: 320, easing: 'ease-in', fill: 'forwards' },
+  );
+  out.onfinish = hideToast;
+  toastAnimation = out;
 }
 
 function showToast(kind: 'ok' | 'error' | 'warn' | 'info', text: string): void {
@@ -70,13 +90,13 @@ function showToast(kind: 'ok' | 'error' | 'warn' | 'info', text: string): void {
   toast.dataset.kind = kind;
   toastMessage.replaceChildren(multiline(text));
   toastDismiss.hidden = false;
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!reducedMotion()) {
     toastAnimation = toast.animate(
       [
-        { opacity: 0, transform: 'translateY(-18px)' },
-        { opacity: 1, transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(-32px) scale(0.96)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)' },
       ],
-      { duration: 180, easing: 'ease-out' },
+      { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
     );
   }
   toastTimer = setTimeout(dismissToast, kind === 'error' || kind === 'warn' ? 10000 : 5000);
@@ -106,11 +126,15 @@ function selectField(
   label: string,
   select: HTMLSelectElement,
   help?: string,
+  /** 'info'・'warn' は欄全体にかかる案内で、ほかのメッセージと同じボックスで表示する */
+  helpKind: 'help' | 'info' | 'warn' = 'help',
 ): HTMLElement {
   const labelEl = h('label', {}, label);
   select.id = id;
   labelEl.htmlFor = id;
-  const helpEl = help ? h('p', { class: 'help' }, help) : null;
+  const helpEl = help
+    ? h('p', { class: helpKind === 'help' ? 'help' : `notice ${helpKind}` }, help)
+    : null;
   if (helpEl) {
     helpEl.id = `${select.id}-help`;
     select.setAttribute('aria-describedby', helpEl.id);
@@ -147,11 +171,11 @@ function renderStatus(): void {
     currentWorkspaceNameEl.textContent = workspaceName;
   }
   clear(statusEl);
-  clear(workspaceStatusEl);
-  const hasAlert = Boolean(status && (status.issues.length > 0 || status.journal));
+  // 正常時は何も表示しない。異常がある時と、直近の操作が失敗した時だけ表示する
+  const failedResult = status?.lastResult && !status.lastResult.ok ? status.lastResult : null;
+  const hasAlert = Boolean(status && (status.issues.length > 0 || status.journal || failedResult));
   statusEl.hidden = !hasAlert;
-  workspaceStatusEl.hidden = !status || (hasAlert && !status.lastResult);
-  if (!status) return;
+  if (!status || !hasAlert) return;
   const labels: Record<Status['state'], string> = {
     ready: '正常',
     busy: '処理中',
@@ -160,9 +184,11 @@ function renderStatus(): void {
     inconsistent: '不整合があります（切り替えを停止中）',
     recoveryRequired: '復旧が必要です（通常操作を停止中）',
   };
-  (hasAlert ? statusEl : workspaceStatusEl).append(
-    h('span', { class: 'status-state', 'data-state': status.state }, labels[status.state]),
-  );
+  if (status.state !== 'ready') {
+    statusEl.append(
+      h('span', { class: 'status-state', 'data-state': status.state }, labels[status.state]),
+    );
+  }
   if (status.issues.length > 0) {
     statusEl.append(
       h(
@@ -172,13 +198,14 @@ function renderStatus(): void {
       ),
     );
   }
-  if (status.lastResult) {
-    workspaceStatusEl.append(
+  if (failedResult) {
+    statusEl.append(
       h(
         'div',
-        { class: 'status-result' },
-        `直近の結果（${formatDate(status.lastResult.at)}） `,
-        multiline(status.lastResult.message),
+        { class: 'notice error' },
+        multiline(
+          `直近の操作に失敗しました（${formatDate(failedResult.at)}）\n${failedResult.message}`,
+        ),
       ),
     );
   }
@@ -396,7 +423,7 @@ function setupRequirement(): string | undefined {
     return '対象のブックマークバーと格納フォルダーを選択してください。';
   }
   if (rootsChanged() && !info?.workspaces.some((w) => w.id === form?.activeId && w.empty)) {
-    return '現在のバーの所属先として空のフォルダーを選択してください。';
+    return '現在のブックマークバーの所属ワークスペースとして、空のフォルダーを選択してください。';
   }
 }
 
@@ -449,9 +476,9 @@ function renderSetup(): void {
           h(
             'li',
             {},
-            'ブックマークマネージャーの「その他のブックマーク」の直下に格納フォルダーを作り、その中にワークスペース用のフォルダーを作成します。',
+            'ブックマークマネージャーの「その他のブックマーク」の直下に、ワークスペースを格納するフォルダー（以下、格納フォルダー）を作り、その中にワークスペース用のフォルダーを作成します。',
           ),
-          h('li', {}, '格納フォルダーと、現在のバーの所属先を選びます。'),
+          h('li', {}, '格納フォルダーと、現在のブックマークバーの所属ワークスペースを選びます。'),
           h(
             'li',
             {},
@@ -510,9 +537,10 @@ function renderSetup(): void {
   scopeGroup.append(
     selectField(
       'setup-folder',
-      '格納フォルダー',
+      'ワークスペースを格納するフォルダー',
       folderSel,
-      hasCandidates ? undefined : '「すべてのブックマーク」の直下にフォルダーを作成してください',
+      hasCandidates ? undefined : '「すべてのブックマーク」の直下にフォルダーを作成してください。',
+      'warn',
     ),
   );
   // 現在のワークスペース（初期設定時・対象変更時のみ）
@@ -520,11 +548,16 @@ function renderSetup(): void {
     const hasWorkspaces = Boolean(f.folderId) && info.workspaces.length > 0;
     const assignmentPlaceholder = f.folderId ? '（候補がありません）' : '先に格納フォルダーを選択';
     if (info.settings) {
+      const folderChanged = info.settings.workspacesFolderId !== f.folderId;
       scopeGroup.append(
         h(
           'div',
           { class: 'notice warn' },
-          '対象のブックマークバーまたは格納フォルダーを変更すると、別構成として再設定します。旧構成のワークスペースの内容は移行・統合されません。',
+          multiline(
+            folderChanged
+              ? '格納フォルダーを変更すると、既存のワークスペースの設定は引き継がれず、新しい格納フォルダーにワークスペースを設定する必要があります。\n今ブックマークバーにある項目は、新しい格納フォルダーで選ぶ所属ワークスペースのものになります。ほかのワークスペースは旧格納フォルダーにそのまま残るので、必要なものはブックマークマネージャーで新しい格納フォルダーにコピーしてください。'
+              : '対象のブックマークバーを変更すると、既存のワークスペースの設定は引き継がれず、新しいブックマークバーに合わせて設定しなおす必要があります。\nブックマークは変更しないので、既存のワークスペースはそのまま残ります。',
+          ),
         ),
       );
     }
@@ -551,13 +584,14 @@ function renderSetup(): void {
     scopeGroup.append(
       selectField(
         'setup-assignment',
-        '現在のバーの所属先',
+        '現在のブックマークバーの所属ワークスペース',
         activeSel,
         hasWorkspaces
-          ? '現在のバーにあるワークスペース別の項目の所属先として、空のフォルダーを選びます。'
+          ? '現在のブックマークバーにあるワークスペース別の項目が、どのワークスペースのものかを選びます。空のフォルダーを選んでください。'
           : f.folderId
             ? '格納フォルダーの中に、ワークスペース用の空のフォルダーを作成してください。'
             : undefined,
+        hasWorkspaces ? 'info' : 'warn',
       ),
     );
   }
@@ -570,10 +604,12 @@ function renderSetup(): void {
     const workspaces = savedScope ? (status?.workspaces ?? []) : info.workspaces;
     const activeId = savedScope ? currentSettings?.activeWorkspaceId : undefined;
     if (!workspaces.length && rootsChanged()) return;
-    scopeGroup.append(
+    // 一覧はその場で切り替える操作用で「設定を保存」の対象ではないため、フォームの外に置く
+    setupEl.append(
       h(
         'div',
         { class: 'panel-group workspace-overview' },
+        h('h3', {}, 'すべてのワークスペース'),
         workspaces.length
           ? h(
               'ul',
@@ -1068,7 +1104,7 @@ function renderBackup(): void {
       h(
         'p',
         { class: 'help' },
-        '選択中のブックマークバー、格納フォルダー、拡張機能の設定を JSON で保存します。Chrome 全体のバックアップには標準の HTML エクスポートを使用してください。',
+        'Bookmark Bar Workspaces の設定と、対象のブックマークバー・格納フォルダーの中身を JSON で保存します。ブックマーク全体のバックアップには、ブックマークマネージャーの「ブックマークをエクスポート」を使用してください。',
       ),
       h(
         'div',
@@ -1119,7 +1155,7 @@ function renderBackup(): void {
       { class: 'restore-target' },
       h('summary', {}, '復元先の確認・変更'),
       selectField('restore-bar', 'ブックマークバー', barSel),
-      selectField('restore-folder', '格納フォルダー', folderSel),
+      selectField('restore-folder', 'ワークスペースを格納するフォルダー', folderSel),
       h(
         'p',
         { class: 'help' },

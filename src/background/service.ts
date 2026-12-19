@@ -464,7 +464,7 @@ export class WorkspaceService {
       await this.repo.saveSettings(next);
       await this.result(
         true,
-        `現在のバーの所属先を${q(toName)}に再指定しました（ブックマークは移動していません）。`,
+        `現在のブックマークバーの所属ワークスペースを${q(toName)}に再指定しました（ブックマークは移動していません）。`,
       );
       return { changed: true };
     });
@@ -494,7 +494,7 @@ export class WorkspaceService {
       if (!activeId) {
         throw new UserError(
           'ACTIVE_REQUIRED',
-          '現在のブックマークバーの所属先となるワークスペース（空のフォルダー）を選択してください。',
+          '現在のブックマークバーの所属ワークスペース（空のフォルダー）を選択してください。',
         );
       }
       const activeNode = tree.get(activeId);
@@ -538,7 +538,9 @@ export class WorkspaceService {
       const warnings = rootsChanged
         ? old
           ? [
-              '対象のブックマークバーまたは格納フォルダーを変更します。旧構成のワークスペースの内容は移行・統合されません。',
+              old.workspacesFolderId !== input.workspacesFolderId
+                ? '格納フォルダーを変更します。既存のワークスペースの設定は引き継がれません。'
+                : '対象のブックマークバーを変更します。既存のワークスペースの設定は引き継がれません。',
             ]
           : []
         : this.layoutWarnings(tree, candidate, old);
