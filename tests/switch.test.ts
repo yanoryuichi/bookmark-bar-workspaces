@@ -347,7 +347,7 @@ describe('T15 別 PC での切り替えを模擬した不整合', () => {
     const s = await configuredScenario();
     // PC-B（別のローカル設定）で Work → Projects に切り替え、同期で反映されたとみなす
     const { FakeStorage } = await import('./fakes/fakeStorage');
-    const storageB = new FakeStorage();
+    const storageB = FakeStorage.consented();
     storageB.data.set('settings', JSON.stringify(settingsOf(s)));
     const pcB = s.makeService(storageB);
     await pcB.switchWorkspace(s.ids.projects);

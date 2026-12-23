@@ -84,6 +84,10 @@ export class FakeBookmarks implements BookmarksPort {
     this.mustGet(id).title = title;
   }
 
+  userEdit(id: string, changes: { title?: string; url?: string }): void {
+    Object.assign(this.mustGet(id), changes);
+  }
+
   setUnmodifiable(id: string): void {
     this.mustGet(id).unmodifiable = 'managed';
   }
@@ -99,6 +103,10 @@ export class FakeBookmarks implements BookmarksPort {
 
   titles(parentId: string): string[] {
     return this.mustGet(parentId).children!.map((c) => this.mustGet(c).title);
+  }
+
+  titlesOf(id: string): string {
+    return this.mustGet(id).title;
   }
 
   childIds(parentId: string): string[] {

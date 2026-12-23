@@ -1,6 +1,6 @@
 // 分類規則（SPEC.md §5.3）とワークスペース一覧。
 import type { LayoutItem, WorkspaceInfo } from '../shared/types';
-import { isFolder, STAGING_PREFIX, type BNode, type TreeIndex } from './tree';
+import { isFolder, STAGING_PREFIX, STAGING_SUBFOLDERS, type BNode, type TreeIndex } from './tree';
 
 export type Kind = 'common' | 'slot' | 'free';
 
@@ -58,8 +58,17 @@ export function duplicateSlotNames(c: Classification): string[] {
   return [...c.slots.entries()].filter(([, nodes]) => nodes.length > 1).map(([name]) => name);
 }
 
+/**
+ * 復元処理の一時フォルダーか。未完了の処理のものは記録した ID（excludeIds）で判定する。
+ * 解除後に残ったものや他の PC から同期されたものは記録がないため、名前と内部構造の両方で判定し、
+ * 接頭辞が同じだけのユーザーのフォルダーは対象にしない。
+ */
 export function isStagingFolder(node: BNode, excludeIds?: ReadonlySet<string>): boolean {
-  return (excludeIds?.has(node.id) ?? false) || node.title.startsWith(STAGING_PREFIX);
+  if (excludeIds?.has(node.id)) return true;
+  if (!isFolder(node) || !node.title.startsWith(STAGING_PREFIX)) return false;
+  return STAGING_SUBFOLDERS.every((name) =>
+    node.children?.some((c) => isFolder(c) && c.title === name),
+  );
 }
 
 /** 格納フォルダー直下の通常フォルダー（一時退避フォルダーを除く）を並び順のまま返す */

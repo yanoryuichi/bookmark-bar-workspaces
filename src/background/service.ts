@@ -8,6 +8,7 @@ import {
   performRestore,
   recoverRestore,
   rollbackRestore,
+  stagingIds,
   stagingTitle,
 } from '../backup/restore';
 import {
@@ -31,6 +32,7 @@ import {
 } from '../infrastructure/repository';
 import { UserError, errorMessage } from '../shared/errors';
 import type { RestoreSource, SaveSettingsInput, SaveSettingsResult } from '../shared/messages';
+import { DATA_USE_VERSION } from '../shared/types';
 import type {
   Backup,
   BackupMeta,
@@ -71,6 +73,7 @@ export class WorkspaceService {
   private readonly onChange: () => void;
   private busy = false;
   private recoveryError: string | null = null;
+  private consented = false;
 
   constructor(deps: ServiceDeps) {
     this.bookmarks = deps.bookmarks;
@@ -94,6 +97,7 @@ export class WorkspaceService {
     this.busy = true;
     this.onChange();
     try {
+      await this.requireConsent();
       return await fn();
     } finally {
       this.busy = false;
@@ -101,7 +105,22 @@ export class WorkspaceService {
     }
   }
 
-  private tree(): Promise<TreeIndex> {
+  private async hasConsent(): Promise<boolean> {
+    this.consented ||= (await this.repo.getConsent())?.version === DATA_USE_VERSION;
+    return this.consented;
+  }
+
+  /** データの取り扱いに同意するまで、ブックマークの読み取りと変更を一切行わない */
+  private async requireConsent(): Promise<void> {
+    if (await this.hasConsent()) return;
+    throw new UserError(
+      'CONSENT_REQUIRED',
+      'データの取り扱いへの同意が必要です。設定画面で内容を確認してください。',
+    );
+  }
+
+  private async tree(): Promise<TreeIndex> {
+    await this.requireConsent();
     return loadTree(this.bookmarks);
   }
 
@@ -140,6 +159,10 @@ export class WorkspaceService {
           ? await recoverSwitch(this.bookmarks, this.repo, journal)
           : await recoverRestore(this.bookmarks, this.repo, journal);
       this.recoveryError = null;
+      if (result === 'rolled-back' && journal.type === 'restore' && journal.previous) {
+        // 復旧用リストアを取り消したので、それ以前の未完了の処理の復旧に戻る
+        return await this.recoverJournal(journal.previous);
+      }
       const messages: Record<string, string> = {
         'rolled-back': '中断された処理を検出したため、元の状態に戻しました。',
         'rolled-forward': '中断された切り替えを検出し、完了状態を確定しました。',
@@ -172,6 +195,7 @@ export class WorkspaceService {
     settings: Settings | null,
     reason: BackupReason,
     operation?: { from?: string; to?: string },
+    excludeIds?: ReadonlySet<string>,
   ): Promise<string> {
     const backup = buildBackup({
       tree,
@@ -180,6 +204,7 @@ export class WorkspaceService {
       settings,
       reason,
       operation,
+      excludeIds,
       configurationStatus: this.configurationStatus(tree, settings),
       now: this.now(),
     });
@@ -193,9 +218,30 @@ export class WorkspaceService {
 
   /** 起動時：未完了の処理を検出して復旧する */
   async init(): Promise<void> {
+    if (!(await this.hasConsent())) return;
     const journal = await this.repo.getJournal();
-    if (!journal || this.busy) return;
-    await this.exclusive(() => this.recoverJournal(journal));
+    // 中断した復元の復元元が残っていれば片付ける。準備中の復元のものを消さないよう排他で行う
+    const unused = await this.repo.unusedRestoreSources();
+    if (this.busy || (!journal && unused.length === 0)) return;
+    await this.exclusive(async () => {
+      const current = await this.repo.getJournal();
+      if (current) await this.recoverJournal(current);
+      await this.repo.removeUnusedRestoreSources();
+    });
+  }
+
+  /** 表示した説明への同意を記録し、保留していた復旧があれば実行する */
+  async acceptDataUse(version: number): Promise<{ accepted: boolean }> {
+    if (version !== DATA_USE_VERSION) {
+      throw new UserError(
+        'CONSENT_REQUIRED',
+        'データの取り扱いの説明が更新されています。画面を開き直して内容を確認してください。',
+      );
+    }
+    await this.repo.saveConsent({ version, acceptedAt: this.now().toISOString() });
+    await this.init();
+    this.onChange();
+    return { accepted: true };
   }
 
   async retryRecovery(): Promise<{ recovered: boolean }> {
@@ -219,9 +265,8 @@ export class WorkspaceService {
     return this.exclusive(async () => {
       const journal = await this.repo.getJournal();
       if (!journal) return { dismissed: false };
-      await this.repo.archiveJournal(journal);
       const settings = await this.repo.getSettings();
-      if (settings) await this.repo.saveSettings({ ...settings, requiresReassign: true });
+      await this.repo.archiveJournal(journal, settings && { ...settings, requiresReassign: true });
       this.recoveryError = null;
       await this.result(true, '未完了の処理を解除しました。所属先を「再指定」で確認してください。');
       return { dismissed: true };
@@ -231,13 +276,24 @@ export class WorkspaceService {
   // ------------------------------------------------------------ status
 
   async getStatus(): Promise<Status> {
+    if (!(await this.hasConsent())) {
+      return {
+        state: 'consentRequired',
+        settings: null,
+        workspaces: [],
+        activeName: null,
+        issues: [],
+        journal: null,
+        lastResult: null,
+      };
+    }
     const [settings, journal, lastResult] = await Promise.all([
       this.repo.getSettings(),
       this.repo.getJournal(),
       this.repo.getLastResult(),
     ]);
     const tree = await this.tree();
-    const excludeIds = stagingIds(journal);
+    const excludeIds = stagingIds(tree, journal);
     const status: Status = {
       state: 'ready',
       settings,
@@ -285,6 +341,7 @@ export class WorkspaceService {
   async getSetupInfo(barId?: string, folderId?: string): Promise<SetupInfo> {
     const tree = await this.tree();
     const settings = await this.repo.getSettings();
+    const excludeIds = stagingIds(tree, await this.repo.getJournal());
     const info: SetupInfo = {
       supported: supportsFolderType(tree),
       bars: [],
@@ -320,7 +377,8 @@ export class WorkspaceService {
           folders.push(currentFolder);
         }
         for (const child of folders) {
-          if (!isFolder(child) || isStagingFolder(child) || tree.isUnmodifiable(child.id)) continue;
+          if (!isFolder(child) || tree.isUnmodifiable(child.id)) continue;
+          if (isStagingFolder(child, excludeIds)) continue;
           list.push({
             id: child.id,
             path: tree.path(child.id),
@@ -342,7 +400,7 @@ export class WorkspaceService {
     }
     const chosenFolder = folderId ?? settings?.workspacesFolderId;
     if (chosenFolder && tree.has(chosenFolder)) {
-      info.workspaces = listWorkspaces(tree, chosenFolder);
+      info.workspaces = listWorkspaces(tree, chosenFolder, excludeIds);
     }
     return info;
   }
@@ -554,12 +612,16 @@ export class WorkspaceService {
 
       if (old) {
         // 設定変更前の自動バックアップ（初回設定は対象外）
-        const oldScopeOk = tree.has(old.bookmarkBarId) && tree.has(old.workspacesFolderId);
+        // 旧対象を特定できなければ新しい対象を保存する。その場合、参照先の異なる旧設定は組み合わせない
+        const oldScopeOk =
+          tree.has(old.bookmarkBarId) &&
+          tree.has(old.workspacesFolderId) &&
+          !tree.isAncestor(old.bookmarkBarId, old.workspacesFolderId);
         await this.autoBackup(
           tree,
           oldScopeOk ? old.bookmarkBarId : candidate.bookmarkBarId,
           oldScopeOk ? old.workspacesFolderId : candidate.workspacesFolderId,
-          old,
+          oldScopeOk ? old : null,
           'settings-change',
         );
       }
@@ -669,16 +731,18 @@ export class WorkspaceService {
       settings: scopeSettings,
       reason: 'manual',
       configurationStatus: status,
-      excludeIds: stagingIds(journal),
+      excludeIds: stagingIds(tree, journal),
       now: this.now(),
     });
   }
 
-  listBackups(): Promise<BackupMeta[]> {
+  async listBackups(): Promise<BackupMeta[]> {
+    await this.requireConsent();
     return this.repo.listBackups();
   }
 
   async getAutoBackup(id: string): Promise<Backup> {
+    await this.requireConsent();
     const b = await this.repo.getBackup(id);
     if (!b) throw new UserError('BACKUP_NOT_FOUND', '指定された自動バックアップが見つかりません。');
     return b;
@@ -698,11 +762,19 @@ export class WorkspaceService {
     barId: string,
     folderId: string,
   ): Promise<RestorePreview> {
+    await this.requireConsent();
     const backup = await this.resolveSource(source);
     const tree = await this.tree();
     await this.requireSupported(tree);
     const current = await this.repo.getSettings();
-    return buildPreview(tree, backup, barId, folderId, !matchesScope(current, barId, folderId));
+    return buildPreview(
+      tree,
+      backup,
+      barId,
+      folderId,
+      !matchesScope(current, barId, folderId),
+      stagingIds(tree, await this.repo.getJournal()),
+    );
   }
 
   async restore(
@@ -725,39 +797,51 @@ export class WorkspaceService {
       const sameScope = matchesScope(current, barId, folderId);
       checkRestoreTarget(tree, barId, folderId, !sameScope);
 
-      // 復旧用リストア：旧ジャーナルは消去せず履歴へ退避する
-      const oldJournal = await this.repo.getJournal();
-      if (oldJournal) await this.repo.archiveJournal(oldJournal);
-      this.recoveryError = null;
-
-      // 復元元を世代整理から保護してから直前バックアップを作成する
-      await this.repo.saveRestoreSource(backup);
-      const backupId = await this.autoBackup(
-        tree,
-        barId,
-        folderId,
-        sameScope ? current : null,
-        'pre-restore',
-      );
-
+      // 復旧用リストア：新しいジャーナルを保存するまで、旧ジャーナルとそのバックアップの保護を維持する。
+      // 旧ジャーナルは新しいジャーナルに引き継ぎ、取り消した場合は復帰、完了した場合は履歴へ退避する
+      const previous = await this.repo.getJournal();
+      const excludeIds = stagingIds(tree, previous);
       const opId = this.newId();
-      const journal: RestoreJournal = {
-        id: opId,
-        type: 'restore',
-        stage: 'building',
-        startedAt: this.now().toISOString(),
-        settingsAtStart: current,
-        backupId,
-        barId,
-        folderId,
-        stagingTitle: stagingTitle(opId),
-        originalBar: tree.children(barId).map((n) => n.id),
-        originalFolder: tree
-          .children(folderId)
-          .filter((n) => !isStagingFolder(n))
-          .map((n) => n.id),
-      };
-      await this.repo.saveJournal(journal);
+      let journal: RestoreJournal;
+      try {
+        // 復元元を世代整理から保護してから直前バックアップを作成する
+        await this.repo.saveRestoreSource(backup, previous);
+        const backupId = await this.autoBackup(
+          tree,
+          barId,
+          folderId,
+          sameScope ? current : null,
+          'pre-restore',
+          undefined,
+          excludeIds,
+        );
+        journal = {
+          id: opId,
+          type: 'restore',
+          stage: 'building',
+          startedAt: this.now().toISOString(),
+          settingsAtStart: current,
+          backupId,
+          barId,
+          folderId,
+          stagingTitle: stagingTitle(opId),
+          originalBar: tree.children(barId).map((n) => n.id),
+          originalFolder: tree
+            .children(folderId)
+            .filter((n) => !isStagingFolder(n, excludeIds))
+            .map((n) => n.id),
+          ...(previous ? { previous } : {}),
+        };
+        await this.repo.saveJournal(journal);
+      } catch (e) {
+        // ブックマークは未変更。後始末の失敗で本来の原因を隠さない
+        await this.repo.removeUnusedRestoreSources().catch(() => {});
+        throw e;
+      }
+      this.recoveryError = null;
+      const undone = previous
+        ? '元の状態に戻しました。以前の未完了の処理が残っています。'
+        : '元の状態に戻しました。';
 
       let done: RestoreJournal;
       try {
@@ -771,9 +855,9 @@ export class WorkspaceService {
         const latest = ((await this.repo.getJournal()) as RestoreJournal | null) ?? journal;
         let message: string;
         try {
-          await rollbackRestore(this.bookmarks, latest);
-          await this.repo.clearJournal();
-          message = `復元中にエラーが発生したため、元の状態に戻しました（${detail}）。`;
+          await rollbackRestore(this.bookmarks, this.repo, latest);
+          await this.repo.abandonRestore(latest);
+          message = `復元中にエラーが発生しました（${detail}）。${undone}`;
         } catch (re) {
           this.recoveryError = errorMessage(re);
           message = `復元中にエラーが発生し、元の状態に戻せませんでした（${detail}）。${this.recoveryError}`;
@@ -786,7 +870,9 @@ export class WorkspaceService {
       let newSettings = done.newSettings ?? null;
       if (newSettings && !newSettings.requiresReassign) {
         const after = await this.tree();
-        if (inspect(after, newSettings, { excludeIds: stagingIds(done) }).issues.length > 0) {
+        if (
+          inspect(after, newSettings, { excludeIds: stagingIds(after, done) }).issues.length > 0
+        ) {
           newSettings = { ...newSettings, requiresReassign: true };
         }
       }
@@ -796,9 +882,9 @@ export class WorkspaceService {
         // コミットできなければ元に戻す
         const message = `復元結果を確定できませんでした（${errorMessage(e)}）。`;
         try {
-          await rollbackRestore(this.bookmarks, done);
-          await this.repo.clearJournal();
-          await this.result(false, `${message}元の状態に戻しました。`);
+          await rollbackRestore(this.bookmarks, this.repo, done);
+          await this.repo.abandonRestore(done);
+          await this.result(false, `${message}${undone}`);
         } catch (re) {
           this.recoveryError = errorMessage(re);
           await this.result(false, `${message}${this.recoveryError}`);
@@ -806,8 +892,8 @@ export class WorkspaceService {
         throw new UserError('RESTORE_FAILED', message);
       }
       try {
-        await cleanupStaging(this.bookmarks, done);
-        await this.repo.clearJournal();
+        await cleanupStaging(this.bookmarks, this.repo, done);
+        await this.repo.finishRestore(done);
       } catch (e) {
         this.recoveryError = `復元は完了しましたが、一時フォルダーの後処理に失敗しました（${errorMessage(e)}）。「復旧を再試行」を実行してください。`;
         await this.result(false, this.recoveryError);
@@ -828,10 +914,6 @@ export class WorkspaceService {
       return { restored: true, settingsPlan: plan };
     });
   }
-}
-
-function stagingIds(journal: Journal | null): Set<string> {
-  return new Set(journal?.type === 'restore' && journal.stagingId ? [journal.stagingId] : []);
 }
 
 function dedupe(issues: Issue[]): Issue[] {
