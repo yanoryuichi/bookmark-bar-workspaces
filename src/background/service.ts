@@ -220,12 +220,13 @@ export class WorkspaceService {
   async init(): Promise<void> {
     if (!(await this.hasConsent())) return;
     const journal = await this.repo.getJournal();
-    if (this.busy) return;
-    // 準備中に停止した復元の復元元が残っていれば片付ける
-    if (!journal) return this.repo.clearRestoreSource(null);
+    // 中断した復元の復元元が残っていれば片付ける。準備中の復元のものを消さないよう排他で行う
+    const unused = await this.repo.unusedRestoreSources();
+    if (this.busy || (!journal && unused.length === 0)) return;
     await this.exclusive(async () => {
-      await this.recoverJournal(journal);
-      await this.repo.clearRestoreSource(await this.repo.getJournal());
+      const current = await this.repo.getJournal();
+      if (current) await this.recoverJournal(current);
+      await this.repo.removeUnusedRestoreSources();
     });
   }
 
@@ -834,7 +835,7 @@ export class WorkspaceService {
         await this.repo.saveJournal(journal);
       } catch (e) {
         // ブックマークは未変更。後始末の失敗で本来の原因を隠さない
-        await this.repo.clearRestoreSource(previous).catch(() => {});
+        await this.repo.removeUnusedRestoreSources().catch(() => {});
         throw e;
       }
       this.recoveryError = null;

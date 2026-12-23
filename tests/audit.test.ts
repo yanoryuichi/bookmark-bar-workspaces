@@ -275,6 +275,71 @@ describe('C 復旧用リストアの準備失敗', () => {
   });
 });
 
+describe('復元元の一時保存の後始末', () => {
+  const sources = (s: Scenario) =>
+    [...s.storage.data.keys()].filter((k) => k.startsWith('restoreSource')).sort();
+
+  /** 復元が差し替え中に止まり、自動では戻せない状態 */
+  async function brokenRestore() {
+    const s = await configuredScenario();
+    const backup = copy(await s.service.exportBackup());
+    s.fake.haltAt('move', 12);
+    void s.service.restore(file(backup), s.BAR, s.ids.container, true);
+    await tick();
+    s.fake.clearFaults();
+    s.fake.bookmark(s.BAR, 'Added later');
+    const service = s.makeService();
+    await service.init();
+    expect((await service.getStatus()).state).toBe('recoveryRequired');
+    expect(sources(s)).toEqual(['restoreSource']);
+    return { s, backup, service };
+  }
+
+  it('旧ジャーナルを履歴へ退避した直後に停止しても、再起動後に残さない', async () => {
+    const { s, backup, service } = await brokenRestore();
+    s.storage.haltAfterSet((i) => 'journalArchive' in i);
+    void service.restore(file(backup), s.BAR, s.ids.container, true);
+    await tick();
+    s.storage.clearFaults();
+    expect(sources(s)).toContain('restoreSource:1');
+    const restarted = s.makeService();
+    await restarted.init();
+    expect(sources(s)).toEqual([]);
+    expect((await restarted.getStatus()).state).toBe('ready');
+  });
+
+  it('完了時と解除時に残さない', async () => {
+    const a = await brokenRestore();
+    await a.service.restore(file(a.backup), a.s.BAR, a.s.ids.container, true);
+    expect(sources(a.s)).toEqual([]);
+    const b = await brokenRestore();
+    await b.service.dismissJournal(true);
+    expect(sources(b.s)).toEqual([]);
+  });
+
+  it('取り消し時は、復帰した旧ジャーナルの復元元だけを残す', async () => {
+    const { s, backup, service } = await brokenRestore();
+    s.fake.failAt('create', 8);
+    await expectUserError(
+      service.restore(file(backup), s.BAR, s.ids.container, true),
+      'RESTORE_FAILED',
+    );
+    expect(sources(s)).toEqual(['restoreSource']);
+  });
+
+  it('未完了の処理が参照する復元元は、再起動しても削除しない', async () => {
+    const { s, backup, service } = await brokenRestore();
+    s.fake.haltAt('move', 3);
+    void service.restore(file(backup), s.BAR, s.ids.container, true);
+    await tick();
+    s.fake.clearFaults();
+    s.fake.bookmark(s.BAR, 'Added again'); // 新しい復元も自動では戻せない
+    s.storage.data.set('restoreSource:7', '{}'); // どの処理からも参照されない残骸
+    await s.makeService().init();
+    expect(sources(s)).toEqual(['restoreSource', 'restoreSource:1']);
+  });
+});
+
 describe('D 一時退避領域への外部からの変更', () => {
   async function prepared() {
     const s = await configuredScenario();
@@ -347,6 +412,39 @@ describe('D 一時退避領域への外部からの変更', () => {
     await restarted.retryRecovery();
     expect(s.fake.snapshot()).toEqual(current);
   });
+
+  it.each([
+    ['new-bar に残っている項目の名前', 12, 'Start Page', { title: 'User edited' }],
+    ['new-bar に残っている項目の URL', 12, 'Start Page', { url: 'https://example.com/edited' }],
+    ['new-bar のフォルダーの名前', 12, 'Reference', { title: 'User edited' }],
+    ['バーへ移動済みの項目の名前', 16, 'Start Page', { title: 'User edited' }],
+  ])(
+    '差し替え中の停止後に編集された %s は、ロールバックで削除しない',
+    async (_n, nth, name, edit) => {
+      const { s, backup, current } = await prepared();
+      s.fake.haltAt('move', nth);
+      void s.service.restore(file(backup), s.BAR, s.ids.container, true);
+      await tick();
+      s.fake.clearFaults();
+      const newBar = s.fake.findChild(stagingOf(s), 'new-bar');
+      const edited = [...s.fake.childIds(newBar), ...s.fake.childIds(s.BAR)].find(
+        (id) => s.fake.titlesOf(id) === name && !Object.values(s.ids).includes(id),
+      )!;
+      s.fake.userEdit(edited, edit);
+      const restarted = s.makeService();
+      await restarted.init();
+      expect(s.fake.exists(edited)).toBe(true);
+      const status = await restarted.getStatus();
+      expect(status.state).toBe('recoveryRequired');
+      expect(status.issues[0]?.message).toContain(s.fake.titlesOf(edited));
+      // 復元の対象外へ移してから再試行すると、元の状態に戻る
+      s.fake.userMove(edited, '3');
+      await restarted.retryRecovery();
+      expect(s.fake.exists(edited)).toBe(true);
+      s.fake.userRemove(edited);
+      expect(s.fake.snapshot()).toEqual(current);
+    },
+  );
 
   it('一時フォルダーの記録前に停止した場合、同名フォルダーに内容があれば削除しない', async () => {
     const { s, backup } = await prepared();

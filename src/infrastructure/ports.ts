@@ -18,4 +18,6 @@ export interface StoragePort {
   get(keys: string[] | null): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(keys: string[]): Promise<void>;
+  /** 値を読み込まずに、保存されているすべてのキーを返す */
+  keys(): Promise<string[]>;
 }

@@ -13,4 +13,5 @@ export const chromeStorage: StoragePort = {
   get: (keys) => chrome.storage.local.get(keys),
   set: (items) => chrome.storage.local.set(items),
   remove: (keys) => chrome.storage.local.remove(keys),
+  keys: () => chrome.storage.local.getKeys(),
 };

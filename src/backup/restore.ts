@@ -292,7 +292,7 @@ const q = (n: { title: string }) => `「${n.title || '(無題)'}」`;
 class StagingError extends Error {
   constructor(detail: string) {
     super(
-      `${detail}。必要な項目を一時フォルダーの外へ移してから「復旧を再試行」を実行してください。一時フォルダーの内容がすべて不要であれば、ブックマークマネージャーで一時フォルダーを削除してから再試行することもできます`,
+      `${detail}。必要な項目を格納フォルダーとブックマークバー以外の場所へ移してから「復旧を再試行」を実行してください。一時フォルダーの内容がすべて不要であれば、ブックマークマネージャーで一時フォルダーを削除してから再試行することもできます`,
     );
   }
 }
@@ -348,23 +348,31 @@ function checkOldContents(tree: TreeIndex, journal: RestoreJournal, backup: Back
 /** Chrome はタイトルの改行などを空白に置き換えて保存する */
 const normalizeTitle = (s: string) => s.replace(/[\n\r\t\u2028\u2029]/g, ' ');
 
+/** 復元元の項目から作成したままの内容か（子は含まない） */
+function isUnedited(n: BNode, s: BackupNode | undefined): boolean {
+  if (!s || normalizeTitle(s.title) !== normalizeTitle(n.title)) return false;
+  return s.type === 'folder'
+    ? isFolder(n)
+    : n.url !== undefined && normalizeUrl(s.url) === normalizeUrl(n.url);
+}
+
 /** 復元元を先頭から順に作成した途中の状態と異なるノード（なければ undefined） */
 function firstForeign(nodes: BNode[], source: BackupNode[]): BNode | undefined {
   for (const [i, n] of nodes.entries()) {
     const s = source[i];
-    if (!s || normalizeTitle(s.title) !== normalizeTitle(n.title)) return n;
-    if (s.type === 'bookmark') {
-      if (n.url === undefined || normalizeUrl(s.url) !== normalizeUrl(n.url)) return n;
-    } else {
-      if (!isFolder(n)) return n;
-      const nested = firstForeign(n.children ?? [], s.children);
-      if (nested) return nested;
-    }
+    if (!isUnedited(n, s)) return n;
+    const nested = firstForeign(n.children ?? [], s?.type === 'folder' ? s.children : []);
+    if (nested) return nested;
   }
   return undefined;
 }
 
-/** 新規側の一時フォルダーが、この復元で作成した項目だけであることを確認する */
+/** 復元元のノードを作成順（親、子、次の兄弟）に並べる。RestoreJournal.createdIds と同じ順序 */
+function inCreationOrder(nodes: BackupNode[]): BackupNode[] {
+  return nodes.flatMap((n) => (n.type === 'folder' ? [n, ...inCreationOrder(n.children)] : [n]));
+}
+
+/** 新規側の一時フォルダーが、この復元で作成した項目だけで、編集もされていないことを確認する */
 async function checkNewContents(
   tree: TreeIndex,
   repo: Repository,
@@ -374,21 +382,25 @@ async function checkNewContents(
   if (!sub) return;
   const newBar = tree.children(sub.newBar);
   const newFolder = tree.children(sub.newFolder);
+  if (newBar.length === 0 && newFolder.length === 0) return;
+  const source = await repo.getRestoreSource(journal);
+  const barSource = source?.bookmarkBarChildren ?? [];
+  const folderSource = source?.workspacesFolderChildren ?? [];
   let foreign: BNode | undefined;
   if (journal.createdIds) {
-    const created = new Set(journal.createdIds);
+    const nodes = [...inCreationOrder(barSource), ...inCreationOrder(folderSource)];
+    const created = new Map(journal.createdIds.map((id, i) => [id, nodes[i]]));
     walkNodes([...newBar, ...newFolder], (n) => {
-      if (!created.has(n.id)) foreign ??= n;
+      if (!isUnedited(n, created.get(n.id))) foreign ??= n;
     });
-  } else if (newBar.length > 0 || newFolder.length > 0) {
-    // 作成中に停止した場合は ID の記録がないため、復元元の内容と照合する
-    const source = await repo.getRestoreSource(journal);
-    foreign =
-      firstForeign(newBar, source?.bookmarkBarChildren ?? []) ??
-      firstForeign(newFolder, source?.workspacesFolderChildren ?? []);
+  } else {
+    // 作成中に停止した場合は ID の記録がないため、復元元の内容と順に照合する
+    foreign = firstForeign(newBar, barSource) ?? firstForeign(newFolder, folderSource);
   }
   if (foreign) {
-    throw new StagingError(`一時フォルダーに、この復元で作成していない項目${q(foreign)}があります`);
+    throw new StagingError(
+      `一時フォルダーに、復元の開始後に追加または変更された項目${q(foreign)}があります`,
+    );
   }
 }
 

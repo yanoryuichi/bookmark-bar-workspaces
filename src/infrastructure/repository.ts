@@ -48,7 +48,7 @@ export interface RestoreJournal extends JournalBase {
   newBarIds?: string[];
   newFolderIds?: string[];
   newSettings?: Settings | null;
-  /** 復元で作成した全ノードの ID（一時フォルダーを削除してよいかの照合用） */
+  /** 復元で作成した全ノードの ID（作成順。一時フォルダーを削除してよいかを復元元と照合する） */
   createdIds?: string[];
   /** 復旧用リストアを開始した時点で未完了だった処理。取り消した場合はこの状態に戻す */
   previous?: Journal;
@@ -145,17 +145,15 @@ export class Repository {
   /** 復元の完了：引き継いだ未完了の処理があれば履歴へ退避し、ジャーナルを解消する */
   async finishRestore(journal: RestoreJournal): Promise<void> {
     if (journal.previous) await this.archiveJournal(journal.previous);
-    await this.storage.remove([K.journal, sourceKey(journal.previous)]);
+    else await this.clearJournal();
+    await this.removeUnusedRestoreSources();
   }
 
   /** 復元の取り消し：引き継いだ未完了の処理があれば、その状態に戻す */
   async abandonRestore(journal: RestoreJournal): Promise<void> {
-    if (journal.previous) {
-      await this.saveJournal(journal.previous);
-      await this.clearRestoreSource(journal.previous);
-    } else {
-      await this.storage.remove([K.journal, sourceKey(null)]);
-    }
+    if (journal.previous) await this.saveJournal(journal.previous);
+    else await this.clearJournal();
+    await this.removeUnusedRestoreSources();
   }
 
   /**
@@ -169,10 +167,8 @@ export class Repository {
       [K.journal]: null,
       ...(settings ? { [K.settings]: settings } : {}),
     });
-    const sources = journalChain(journal).flatMap((j) =>
-      j.type === 'restore' ? [sourceKey(j.previous)] : [],
-    );
-    await this.storage.remove([K.journal, ...sources]);
+    await this.clearJournal();
+    await this.removeUnusedRestoreSources();
   }
 
   async listBackups(): Promise<BackupMeta[]> {
@@ -246,9 +242,23 @@ export class Repository {
     return this.getOne<Backup>(sourceKey(journal.previous));
   }
 
-  /** 開始できなかった復元の復元元を片付ける。`current` は現在の未完了の処理 */
-  async clearRestoreSource(current: Journal | null): Promise<void> {
-    await this.storage.remove([sourceKey(current)]);
+  /** 未完了の処理（引き継いだものを含む）から参照されていない復元元のキー */
+  async unusedRestoreSources(): Promise<string[]> {
+    const used = new Set(
+      journalChain(await this.getJournal()).flatMap((j) =>
+        j.type === 'restore' ? [sourceKey(j.previous)] : [],
+      ),
+    );
+    const keys = await this.storage.keys();
+    return keys.filter(
+      (k) => (k === K.restoreSource || k.startsWith(`${K.restoreSource}:`)) && !used.has(k),
+    );
+  }
+
+  /** 完了・取り消し・中断した復元の復元元を片付ける。復元の準備中には呼ばないこと */
+  async removeUnusedRestoreSources(): Promise<void> {
+    const keys = await this.unusedRestoreSources();
+    if (keys.length > 0) await this.storage.remove(keys);
   }
 
   async getLastResult(): Promise<LastResult | null> {

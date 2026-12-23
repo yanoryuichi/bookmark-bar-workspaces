@@ -84,6 +84,10 @@ export class FakeBookmarks implements BookmarksPort {
     this.mustGet(id).title = title;
   }
 
+  userEdit(id: string, changes: { title?: string; url?: string }): void {
+    Object.assign(this.mustGet(id), changes);
+  }
+
   setUnmodifiable(id: string): void {
     this.mustGet(id).unmodifiable = 'managed';
   }

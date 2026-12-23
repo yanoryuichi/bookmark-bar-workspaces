@@ -43,6 +43,10 @@ export class FakeStorage implements StoragePort {
     for (const k of keys) this.data.delete(k);
   }
 
+  async keys(): Promise<string[]> {
+    return [...this.data.keys()];
+  }
+
   read<T>(key: string): T | undefined {
     const v = this.data.get(key);
     return v === undefined ? undefined : (JSON.parse(v) as T);
