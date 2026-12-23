@@ -289,6 +289,8 @@ Chrome のブックマーク同期を利用している場合は、一方の PC 
 
 初回の利用時に設定画面でこの取り扱いを説明し、同意するまでブックマークの読み取りと変更を行いません。以前のバージョンから更新した場合も一度確認が表示されますが、設定と自動バックアップは保持されます。
 
+データの取り扱いの全文は[プライバシーポリシー](../PRIVACY.md)を参照してください。
+
 - [GitHub リポジトリ](https://github.com/yanoryuichi/bookmark-bar-workspaces)
 - [不具合報告・機能提案（GitHub Issues）](https://github.com/yanoryuichi/bookmark-bar-workspaces/issues)
 
