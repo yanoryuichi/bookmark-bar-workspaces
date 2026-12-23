@@ -3,7 +3,7 @@
   "name": "Bookmark Bar Workspaces",
   "short_name": "BB Workspaces",
   "version": "0.1.0",
-  "description": "One bookmark bar, multiple workspaces.",
+  "description": "Chromeのブックマークバーを仕事・プライベート・勉強などの用途別に切り替えます。共通項目は残したまま、必要なブックマークだけを表示できます。",
   "minimum_chrome_version": "134",
   "permissions": ["bookmarks", "storage"],
   "background": {

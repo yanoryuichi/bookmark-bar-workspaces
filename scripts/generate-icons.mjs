@@ -22,10 +22,12 @@ const chunk = (type, data) => {
   return Buffer.concat([len, td, crc]);
 };
 
-function render(size) {
+// `margin` is the transparent padding in pixels on each side of the artwork.
+function render(size, margin = 0) {
+  const artwork = size - margin * 2;
   const px = (x, y) => {
-    const u = (x + 0.5) / size;
-    const v = (y + 0.5) / size;
+    const u = (x + 0.5 - margin) / artwork;
+    const v = (y + 0.5 - margin) / artwork;
     const r = 0.2;
     const cx = Math.min(Math.max(u, r), 1 - r);
     const cy = Math.min(Math.max(v, r), 1 - r);
@@ -61,7 +63,9 @@ function render(size) {
 }
 
 mkdirSync('public/icons', { recursive: true });
-for (const size of [16, 32, 48, 128]) {
+for (const size of [16, 32, 48]) {
   writeFileSync(`public/icons/icon${size}.png`, render(size));
 }
+// The Chrome Web Store expects 96x96 artwork inside the 128x128 icon.
+writeFileSync('public/icons/icon128.png', render(128, 16));
 console.log('icons generated');
