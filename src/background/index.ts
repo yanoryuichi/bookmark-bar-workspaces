@@ -38,6 +38,7 @@ async function refreshAction(): Promise<void> {
   const lines: Record<Status['state'], [string, string]> = {
     ready: ['', `現在: ${name}`],
     busy: ['…', `処理中…（現在: ${name}）`],
+    consentRequired: ['?', 'データの取り扱いの確認が必要です'],
     unconfigured: ['?', '初期設定が必要です'],
     unsupported: ['!', 'このブラウザーには対応していません'],
     inconsistent: ['!', `現在: ${name}（未確認）\n不整合があります。クリックして確認してください`],
@@ -57,6 +58,8 @@ async function handle(req: Request): Promise<unknown> {
   switch (req.type) {
     case 'getStatus':
       return service.getStatus();
+    case 'acceptDataUse':
+      return service.acceptDataUse(req.payload.version);
     case 'getSetupInfo':
       return service.getSetupInfo(req.payload.barId, req.payload.folderId);
     case 'switchWorkspace':

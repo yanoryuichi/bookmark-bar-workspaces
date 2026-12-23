@@ -12,6 +12,7 @@ const K = {
   journal: 'journal',
   backupIndex: 'backupIndex',
   restoreSource: 'restoreSource',
+  consent: 'dataUseConsent',
   journalArchive: 'journalArchive',
   lastResult: 'lastResult',
 } as const;
@@ -47,9 +48,33 @@ export interface RestoreJournal extends JournalBase {
   newBarIds?: string[];
   newFolderIds?: string[];
   newSettings?: Settings | null;
+  /** 復元で作成した全ノードの ID（一時フォルダーを削除してよいかの照合用） */
+  createdIds?: string[];
+  /** 復旧用リストアを開始した時点で未完了だった処理。取り消した場合はこの状態に戻す */
+  previous?: Journal;
 }
 
 export type Journal = SwitchJournal | RestoreJournal;
+
+/** 復旧用リストアで引き継いだ処理を含むジャーナル（新しい順） */
+export function journalChain(journal: Journal | null): Journal[] {
+  const chain: Journal[] = [];
+  for (let j = journal; j; j = j.type === 'restore' ? (j.previous ?? null) : null) chain.push(j);
+  return chain;
+}
+
+/**
+ * 復元元の保存先。未完了の処理が使う復元元を上書きしないよう、引き継いだ処理の数で分ける。
+ */
+const sourceKey = (previous: Journal | null | undefined): string => {
+  const depth = journalChain(previous ?? null).length;
+  return depth === 0 ? K.restoreSource : `${K.restoreSource}:${depth}`;
+};
+
+export interface DataUseConsent {
+  version: number;
+  acceptedAt: string;
+}
 
 export function storageError(e: unknown): UserError {
   const msg = errorMessage(e);
@@ -85,9 +110,16 @@ export class Repository {
     return (await this.getOne<Settings>(K.settings)) ?? null;
   }
 
-  async saveSettings(settings: Settings | null): Promise<void> {
-    if (settings === null) await this.storage.remove([K.settings]);
-    else await this.put({ [K.settings]: settings });
+  async saveSettings(settings: Settings): Promise<void> {
+    await this.put({ [K.settings]: settings });
+  }
+
+  async getConsent(): Promise<DataUseConsent | null> {
+    return (await this.getOne<DataUseConsent>(K.consent)) ?? null;
+  }
+
+  async saveConsent(consent: DataUseConsent): Promise<void> {
+    await this.put({ [K.consent]: consent });
   }
 
   async getJournal(): Promise<Journal | null> {
@@ -98,25 +130,49 @@ export class Repository {
     await this.put({ [K.journal]: journal });
   }
 
-  /** 設定とジャーナルの段階を一度の書き込みで保存する（コミット） */
+  /**
+   * 設定とジャーナルの段階を一度の書き込みで保存する（コミット）。
+   * 設定なしも null として書き込み、途中で停止しても両者が食い違わないようにする。
+   */
   async commit(settings: Settings | null, journal: Journal): Promise<void> {
-    if (settings === null) {
-      await this.put({ [K.journal]: journal });
-      await this.storage.remove([K.settings]);
-    } else {
-      await this.put({ [K.settings]: settings, [K.journal]: journal });
-    }
+    await this.put({ [K.settings]: settings, [K.journal]: journal });
   }
 
   async clearJournal(): Promise<void> {
-    await this.storage.remove([K.journal, K.restoreSource]);
+    await this.storage.remove([K.journal]);
   }
 
-  /** 未解決のジャーナルを消去せずに履歴へ退避する */
-  async archiveJournal(journal: Journal): Promise<void> {
+  /** 復元の完了：引き継いだ未完了の処理があれば履歴へ退避し、ジャーナルを解消する */
+  async finishRestore(journal: RestoreJournal): Promise<void> {
+    if (journal.previous) await this.archiveJournal(journal.previous);
+    await this.storage.remove([K.journal, sourceKey(journal.previous)]);
+  }
+
+  /** 復元の取り消し：引き継いだ未完了の処理があれば、その状態に戻す */
+  async abandonRestore(journal: RestoreJournal): Promise<void> {
+    if (journal.previous) {
+      await this.saveJournal(journal.previous);
+      await this.clearRestoreSource(journal.previous);
+    } else {
+      await this.storage.remove([K.journal, sourceKey(null)]);
+    }
+  }
+
+  /**
+   * 未解決のジャーナルを消去せずに履歴へ退避する。
+   * 設定を渡した場合は、ジャーナルの解除と同じ書き込みで保存する。
+   */
+  async archiveJournal(journal: Journal, settings?: Settings | null): Promise<void> {
     const archive = (await this.getOne<Journal[]>(K.journalArchive)) ?? [];
-    await this.put({ [K.journalArchive]: [journal, ...archive].slice(0, MAX_ARCHIVED_JOURNALS) });
-    await this.storage.remove([K.journal]);
+    await this.put({
+      [K.journalArchive]: [journal, ...archive].slice(0, MAX_ARCHIVED_JOURNALS),
+      [K.journal]: null,
+      ...(settings ? { [K.settings]: settings } : {}),
+    });
+    const sources = journalChain(journal).flatMap((j) =>
+      j.type === 'restore' ? [sourceKey(j.previous)] : [],
+    );
+    await this.storage.remove([K.journal, ...sources]);
   }
 
   async listBackups(): Promise<BackupMeta[]> {
@@ -151,8 +207,8 @@ export class Repository {
   }
 
   private async protectedBackupIds(): Promise<Set<string>> {
-    const journal = await this.getJournal();
-    return new Set(journal?.backupId ? [journal.backupId] : []);
+    const chain = journalChain(await this.getJournal());
+    return new Set(chain.flatMap((j) => (j.backupId ? [j.backupId] : [])));
   }
 
   private async prune(): Promise<void> {
@@ -181,13 +237,18 @@ export class Repository {
     return true;
   }
 
-  /** 復元元データを世代整理の対象外として確保する */
-  async saveRestoreSource(backup: Backup): Promise<void> {
-    await this.put({ [K.restoreSource]: backup });
+  /** 復元元データを世代整理の対象外として確保する。`previous` は開始時点の未完了の処理 */
+  async saveRestoreSource(backup: Backup, previous: Journal | null): Promise<void> {
+    await this.put({ [sourceKey(previous)]: backup });
   }
 
-  async getRestoreSource(): Promise<Backup | undefined> {
-    return this.getOne<Backup>(K.restoreSource);
+  async getRestoreSource(journal: RestoreJournal): Promise<Backup | undefined> {
+    return this.getOne<Backup>(sourceKey(journal.previous));
+  }
+
+  /** 開始できなかった復元の復元元を片付ける。`current` は現在の未完了の処理 */
+  async clearRestoreSource(current: Journal | null): Promise<void> {
+    await this.storage.remove([sourceKey(current)]);
   }
 
   async getLastResult(): Promise<LastResult | null> {

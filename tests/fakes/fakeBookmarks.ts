@@ -101,6 +101,10 @@ export class FakeBookmarks implements BookmarksPort {
     return this.mustGet(parentId).children!.map((c) => this.mustGet(c).title);
   }
 
+  titlesOf(id: string): string {
+    return this.mustGet(id).title;
+  }
+
   childIds(parentId: string): string[] {
     return [...this.mustGet(parentId).children!];
   }

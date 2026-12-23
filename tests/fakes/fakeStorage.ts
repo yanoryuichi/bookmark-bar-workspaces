@@ -7,6 +7,17 @@ export class FakeStorage implements StoragePort {
   readonly data = new Map<string, string>();
   private failWhen: { pred: Predicate; error: string; once: boolean }[] = [];
   private haltWhen: Predicate[] = [];
+  private haltAfter: Predicate[] = [];
+
+  /** データ利用に同意済みの環境 */
+  static consented(): FakeStorage {
+    const s = new FakeStorage();
+    s.data.set(
+      'dataUseConsent',
+      JSON.stringify({ version: 1, acceptedAt: '2026-12-18T00:00:00Z' }),
+    );
+    return s;
+  }
 
   async get(keys: string[] | null): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
@@ -25,6 +36,7 @@ export class FakeStorage implements StoragePort {
       }
     }
     for (const [k, v] of Object.entries(items)) this.data.set(k, JSON.stringify(v));
+    for (const h of this.haltAfter) if (h(items)) await new Promise<never>(() => {});
   }
 
   async remove(keys: string[]): Promise<void> {
@@ -44,7 +56,13 @@ export class FakeStorage implements StoragePort {
     this.haltWhen.push(pred);
   }
 
+  /** 書き込みが完了した直後に停止する */
+  haltAfterSet(pred: Predicate): void {
+    this.haltAfter.push(pred);
+  }
+
   clearFaults(): void {
+    this.haltAfter = [];
     this.failWhen = [];
     this.haltWhen = [];
   }

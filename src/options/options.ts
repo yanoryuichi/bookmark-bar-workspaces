@@ -1,7 +1,8 @@
-import { backupFileName, MAX_BACKUP_FILE_BYTES } from '../backup/format';
+import { backupFileName, MAX_BACKUP_FILE_BYTES, serializeBackup } from '../backup/format';
 import { call } from '../shared/client';
 import { byId, clear, formatDate, h, multiline } from '../shared/dom';
 import { WORKSPACE_STATE_CHANGED, type RestoreSource } from '../shared/messages';
+import { DATA_USE_VERSION } from '../shared/types';
 import type {
   BackupMeta,
   BackupReason,
@@ -12,6 +13,8 @@ import type {
   WorkspaceInfo,
 } from '../shared/types';
 
+const consentEl = byId('consent');
+const pageEl = byId('page');
 const toast = byId('toast');
 const toastMessage = byId('toast-message');
 const toastDismiss = byId('toast-dismiss');
@@ -179,6 +182,7 @@ function renderStatus(): void {
   const labels: Record<Status['state'], string> = {
     ready: '正常',
     busy: '処理中',
+    consentRequired: 'データの取り扱いの確認が必要です',
     unconfigured: '初期設定が必要です',
     unsupported: '対応していない環境です',
     inconsistent: '不整合があります（切り替えを停止中）',
@@ -1040,7 +1044,7 @@ function scope(): { barId?: string; folderId?: string } {
 async function exportFile(): Promise<void> {
   await guarded(async () => {
     const backup = await call('exportBackup', scope());
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const blob = new Blob([serializeBackup(backup)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = h('a', {});
     a.href = url;
@@ -1321,6 +1325,10 @@ async function refreshView(): Promise<void> {
   try {
     const nextStatus = await call('getStatus', {});
     if (nextStatus.state === 'busy') return;
+    const consentRequired = nextStatus.state === 'consentRequired';
+    consentEl.hidden = !consentRequired;
+    pageEl.hidden = consentRequired;
+    if (consentRequired) return;
 
     const nextBackups = await call('listBackups', {});
     if (!setupDirty) {
@@ -1357,6 +1365,14 @@ async function refreshUntilCurrent(): Promise<void> {
     refreshTask = undefined;
   }
 }
+
+byId('consent-accept').addEventListener(
+  'click',
+  () =>
+    void guarded(async () => {
+      await call('acceptDataUse', { version: DATA_USE_VERSION });
+    }),
+);
 
 renderPage();
 window.addEventListener('hashchange', () => {

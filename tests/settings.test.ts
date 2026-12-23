@@ -178,7 +178,7 @@ function multiRootFake() {
 describe('T28 複数ルート、同期区分不一致、変更不可ノード', () => {
   it('同期区分の異なるバーと格納フォルダーの組み合わせは拒否する', async () => {
     const m = multiRootFake();
-    const service = new WorkspaceService({ bookmarks: m.fake, storage: new FakeStorage() });
+    const service = new WorkspaceService({ bookmarks: m.fake, storage: FakeStorage.consented() });
     await expectUserError(
       service.saveSettings({
         bookmarkBarId: '4',
@@ -197,7 +197,7 @@ describe('T28 複数ルート、同期区分不一致、変更不可ノード', 
   it('明示したアカウント側の対象のみ操作し、ローカル側には触れない', async () => {
     const m = multiRootFake();
     const localBar = m.fake.bookmark('1', 'Local item');
-    const service = new WorkspaceService({ bookmarks: m.fake, storage: new FakeStorage() });
+    const service = new WorkspaceService({ bookmarks: m.fake, storage: FakeStorage.consented() });
     await service.saveSettings({
       bookmarkBarId: '4',
       workspacesFolderId: m.accountWs,
@@ -212,7 +212,7 @@ describe('T28 複数ルート、同期区分不一致、変更不可ノード', 
 
   it('同期区分が設定時と変わった場合は書き込みを中止する', async () => {
     const m = multiRootFake();
-    const storage = new FakeStorage();
+    const storage = FakeStorage.consented();
     const service = new WorkspaceService({ bookmarks: m.fake, storage });
     await service.saveSettings({
       bookmarkBarId: '4',
@@ -244,7 +244,7 @@ describe('T28 複数ルート、同期区分不一致、変更不可ノード', 
     ]);
     const ws = fake.folder('2', 'WS');
     const a = fake.folder(ws, 'A');
-    const service = new WorkspaceService({ bookmarks: fake, storage: new FakeStorage() });
+    const service = new WorkspaceService({ bookmarks: fake, storage: FakeStorage.consented() });
     expect((await service.getStatus()).state).toBe('unsupported');
     expect((await service.getSetupInfo()).supported).toBe(false);
     await expectUserError(

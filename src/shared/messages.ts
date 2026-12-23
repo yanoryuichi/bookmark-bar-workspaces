@@ -21,6 +21,8 @@ export interface SaveSettingsResult {
 
 export interface RequestMap {
   getStatus: { req: Record<string, never>; res: Status };
+  /** 画面に表示した説明の版への同意 */
+  acceptDataUse: { req: { version: number }; res: { accepted: boolean } };
   getSetupInfo: { req: { barId?: string; folderId?: string }; res: SetupInfo };
   switchWorkspace: { req: { targetId: string }; res: { switched: boolean } };
   reassign: { req: { targetId: string }; res: { changed: boolean } };

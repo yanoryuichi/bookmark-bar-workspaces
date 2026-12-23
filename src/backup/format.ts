@@ -1,7 +1,7 @@
 // バックアップ形式（SPEC.md §8.2）の生成と検証。
 import { isStagingFolder } from '../domain/classify';
 import { isFolder, type BNode, type TreeIndex } from '../domain/tree';
-import { UserError } from '../shared/errors';
+import { UserError, errorMessage } from '../shared/errors';
 import type {
   Backup,
   BackupNode,
@@ -50,7 +50,10 @@ export interface BuildBackupInput {
   now: Date;
 }
 
-/** 参照キーには元のブックマーク ID を使う（設定内の ID 参照と同じキー体系） */
+/**
+ * 参照キーには元のブックマーク ID を使う（設定内の ID 参照と同じキー体系）。
+ * 復元用の検証を通らないものは作成せず、理由を示して中止する。
+ */
 export function buildBackup(input: BuildBackupInput): Backup {
   const { tree, barId, folderId } = input;
   const bar = tree.get(barId);
@@ -59,6 +62,12 @@ export function buildBackup(input: BuildBackupInput): Backup {
     throw new UserError(
       'BACKUP_SCOPE',
       'バックアップ対象のブックマークバーまたは格納フォルダーを特定できません。設定画面で対象を指定し直してください。',
+    );
+  }
+  if (tree.isAncestor(barId, folderId)) {
+    throw new UserError(
+      'BACKUP_SCOPE',
+      '格納フォルダーがブックマークバーの中にあるため、復元できるバックアップを作成できません。格納フォルダーを「その他のブックマーク」の直下に戻すか、設定画面で指定し直してください。',
     );
   }
   const barRoot = tree.rootOf(barId);
@@ -81,7 +90,30 @@ export function buildBackup(input: BuildBackupInput): Backup {
     configurationStatus: input.configurationStatus,
   };
   if (input.operation) backup.operation = input.operation;
+  try {
+    parseBackup(backup);
+  } catch (e) {
+    throw new UserError(
+      'BACKUP_LIMIT',
+      `現在のブックマークからは復元できるバックアップを作成できないため、処理を中止しました（${
+        e instanceof BackupFormatError ? e.detail : errorMessage(e)
+      }）。ブックマーク全体の保存には、ブックマークマネージャーの「ブックマークをエクスポート」を使用してください。`,
+    );
+  }
   return backup;
+}
+
+/** バックアップファイルの内容。読み込みの上限を超えるファイルは作成しない */
+export function serializeBackup(backup: Backup): string {
+  const fits = (s: string) => new TextEncoder().encode(s).length <= MAX_BACKUP_FILE_BYTES;
+  const formatted = JSON.stringify(backup, null, 2);
+  if (fits(formatted)) return formatted;
+  const compact = JSON.stringify(backup);
+  if (fits(compact)) return compact;
+  throw new UserError(
+    'BACKUP_LIMIT',
+    `バックアップが復元できるファイルサイズの上限（${MAX_BACKUP_FILE_BYTES / 1024 / 1024} MiB）を超えるため、保存しませんでした。ブックマークマネージャーの「ブックマークをエクスポート」を使用してください。`,
+  );
 }
 
 export function countNodes(nodes: BackupNode[]): number {
@@ -95,11 +127,15 @@ export function countNodes(nodes: BackupNode[]): number {
 
 // ---------------------------------------------------------------- validation
 
-const invalid = (detail: string) =>
-  new UserError(
-    'BACKUP_INVALID',
-    `バックアップファイルの形式が不正なため、復元を開始しませんでした。（${detail}）`,
-  );
+class BackupFormatError extends UserError {
+  constructor(readonly detail: string) {
+    super(
+      'BACKUP_INVALID',
+      `バックアップファイルの形式が不正なため、復元を開始しませんでした。（${detail}）`,
+    );
+  }
+}
+const invalid = (detail: string) => new BackupFormatError(detail);
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -115,10 +151,14 @@ function parseNodes(
   counter: { n: number },
 ): BackupNode[] {
   if (!Array.isArray(raw)) throw invalid('children が配列ではありません');
-  if (depth > MAX_BACKUP_DEPTH) throw invalid('階層が深すぎます');
+  if (depth > MAX_BACKUP_DEPTH) {
+    throw invalid(`フォルダーの階層が上限の ${MAX_BACKUP_DEPTH} を超えています`);
+  }
   return raw.map((item): BackupNode => {
     if (!isObj(item)) throw invalid('ノードがオブジェクトではありません');
-    if (++counter.n > MAX_BACKUP_NODES) throw invalid('ノード数が多すぎます');
+    if (++counter.n > MAX_BACKUP_NODES) {
+      throw invalid(`件数が上限の ${MAX_BACKUP_NODES} を超えています`);
+    }
     const key = str(item.key, 'key');
     if (key.length === 0) throw invalid('key が空です');
     if (keys.has(key)) throw invalid(`参照キー ${key} が重複しています`);
@@ -169,7 +209,32 @@ function parseSettings(raw: unknown): Settings | null {
   return s;
 }
 
-/** 信頼できない入力を検証し、既知のフィールドだけからなる新しいオブジェクトを返す */
+/** 設定の参照先がバックアップの内容に揃っているか。問題があれば理由を返す */
+function danglingReference(
+  settings: Settings,
+  source: Backup['source'],
+  bar: BackupNode[],
+  folder: BackupNode[],
+): string | null {
+  if (settings.bookmarkBarId !== source.bookmarkBar.key) {
+    return 'settings のバー参照が一致しません';
+  }
+  if (settings.workspacesFolderId !== source.workspacesFolder.key) {
+    return 'settings の格納フォルダー参照が一致しません';
+  }
+  const barKeys = new Set(bar.map((n) => n.key));
+  if (settings.layout.some((l) => l.type === 'common' && !barKeys.has(l.id))) {
+    return '共通項目の参照がバー内に存在しません';
+  }
+  const active = folder.find((n) => n.key === settings.activeWorkspaceId);
+  return active?.type === 'folder' ? null : '選択中ワークスペースの参照が存在しません';
+}
+
+/**
+ * 信頼できない入力を検証し、既知のフィールドだけからなる新しいオブジェクトを返す。
+ * 不整合・未確認と記録された状態のバックアップでは、設定の参照先が失われていることがある。
+ * その場合はブックマークだけを復元できるよう、設定なし（configurationStatus は invalid）として返す。
+ */
 export function parseBackup(raw: unknown): Backup {
   if (!isObj(raw)) throw invalid('JSON オブジェクトではありません');
   if (raw.format !== BACKUP_FORMAT)
@@ -208,21 +273,21 @@ export function parseBackup(raw: unknown): Backup {
   const counter = { n: 0 };
   const bookmarkBarChildren = parseNodes(raw.bookmarkBarChildren, keys, 1, counter);
   const workspacesFolderChildren = parseNodes(raw.workspacesFolderChildren, keys, 1, counter);
-  const settings = parseSettings(raw.settings ?? null);
+  let settings = parseSettings(raw.settings ?? null);
+  let configurationStatus = raw.configurationStatus as ConfigurationStatus;
 
   if (settings) {
-    if (settings.bookmarkBarId !== source.bookmarkBar.key)
-      throw invalid('settings のバー参照が一致しません');
-    if (settings.workspacesFolderId !== source.workspacesFolder.key) {
-      throw invalid('settings の格納フォルダー参照が一致しません');
+    const problem = danglingReference(
+      settings,
+      source,
+      bookmarkBarChildren,
+      workspacesFolderChildren,
+    );
+    if (problem) {
+      if (configurationStatus === 'valid') throw invalid(problem);
+      settings = null;
+      configurationStatus = 'invalid';
     }
-    const barKeys = new Set(bookmarkBarChildren.map((n) => n.key));
-    for (const l of settings.layout) {
-      if (l.type === 'common' && !barKeys.has(l.id))
-        throw invalid('共通項目の参照がバー内に存在しません');
-    }
-    const ws = workspacesFolderChildren.find((n) => n.key === settings.activeWorkspaceId);
-    if (!ws || ws.type !== 'folder') throw invalid('選択中ワークスペースの参照が存在しません');
   }
 
   const backup: Backup = {
@@ -234,7 +299,7 @@ export function parseBackup(raw: unknown): Backup {
     settings,
     bookmarkBarChildren,
     workspacesFolderChildren,
-    configurationStatus: raw.configurationStatus as ConfigurationStatus,
+    configurationStatus,
   };
   if (isObj(raw.operation)) {
     const op: { from?: string; to?: string } = {};

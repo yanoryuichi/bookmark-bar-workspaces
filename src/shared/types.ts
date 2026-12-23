@@ -57,8 +57,17 @@ export interface Issue {
   message: string;
 }
 
+/** データの取り扱いの説明の版。説明の内容を実質的に変えた場合は上げて、同意を取り直す */
+export const DATA_USE_VERSION = 1;
+
 export type AppState =
-  'unconfigured' | 'unsupported' | 'ready' | 'busy' | 'inconsistent' | 'recoveryRequired';
+  | 'consentRequired'
+  | 'unconfigured'
+  | 'unsupported'
+  | 'ready'
+  | 'busy'
+  | 'inconsistent'
+  | 'recoveryRequired';
 
 export interface WorkspaceInfo {
   id: string;

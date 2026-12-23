@@ -16,6 +16,8 @@ export const isFolder = (n: BNode): boolean => n.url === undefined;
 
 /** 復元処理で使う一時フォルダーの名前の接頭辞 */
 export const STAGING_PREFIX = '__bookmark-bar-workspaces-restore-';
+/** 一時フォルダーの直下に作成するフォルダー */
+export const STAGING_SUBFOLDERS = ['new-bar', 'new-folder', 'old-bar', 'old-folder'] as const;
 
 export class TreeIndex {
   private readonly byId = new Map<string, BNode>();

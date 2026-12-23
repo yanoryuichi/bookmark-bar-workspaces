@@ -67,7 +67,7 @@ export function buildScenario(firstId = 100) {
     { type: 'slot', name: 'Archive' },
   ];
 
-  const storage = new FakeStorage();
+  const storage = FakeStorage.consented();
   let clock = Date.parse('2026-12-18T10:00:00Z');
   let seq = 0;
   const makeService = (st: FakeStorage = storage) =>

@@ -74,6 +74,12 @@ function render(status: Status): void {
     case 'unsupported':
       main.append(notice('error', status.issues[0]?.message ?? '対応していないブラウザーです。'));
       return;
+    case 'consentRequired':
+      main.append(
+        notice('info', '使い始める前に、データの取り扱いを確認してください。'),
+        h('button', { class: 'primary', onclick: openOptions }, '内容を確認する'),
+      );
+      return;
     case 'unconfigured':
       main.append(
         notice('info', '初期設定が完了していません。'),
