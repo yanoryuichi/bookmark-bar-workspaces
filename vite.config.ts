@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
@@ -7,6 +8,18 @@ export default defineConfig(({ mode }) => ({
   root,
   publicDir: resolve(import.meta.dirname, 'public'),
   base: './',
+  plugins: [
+    {
+      name: 'include-license',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'LICENSE',
+          source: readFileSync(resolve(import.meta.dirname, 'LICENSE')),
+        });
+      },
+    },
+  ],
   build: {
     outDir: resolve(import.meta.dirname, 'dist'),
     emptyOutDir: true,
