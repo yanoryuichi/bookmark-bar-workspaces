@@ -4,3 +4,4 @@ release/
 coverage/
 *.log
 /SPEC.md
+/.local/
