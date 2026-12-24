@@ -36,19 +36,19 @@
 
 ### リモートコード
 
-「使用していない」を選びます。すべてのコードとフォントを ZIP に同梱しています。
+すべての実行コードとフォントは ZIP に同梱されており、リモートコードは使用していません。申請時の画面にはリモートコードの選択欄が表示されなかったため、追加の入力は不要でした。今後その項目が表示される場合は「使用していない」を選びます。
 
 ### データの使用
 
 端末内だけで処理する場合も、ユーザーデータの取り扱いの開示が必要です（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) Q3）。そのため、「何も扱わない」という申告にはしません。
 
-公式資料には、ブックマークがどのデータ種別に当たるかの記載がありません。画面に表示される定義を読み、次の事実と照合して選択します。
+公式資料には、ブックマークがどのデータ種別に当たるかの明示的な記載がありません。申請時の画面の定義と次の実装上の事実を照合しました。
 
 - 扱う：ブックマークの名前、URL、フォルダー構成
 - 扱わない：閲覧履歴、訪問日時、ページの本文、認証情報、位置情報、決済情報、操作の追跡
 - 外部には送信しない
 
-**選択案：**「ウェブサイトのコンテンツ」の定義にハイパーリンクが含まれていれば、これを選びます。「ウェブ履歴」は、定義が「訪問したページの一覧」であれば選びません。定義が異なる場合や判断できない場合は、申請前に[公式サポート](https://support.google.com/chrome_webstore/contact/one_stop_support)に確認します。
+**申請時の入力方針：**「ウェブサイトのコンテンツ」のみ選択します。画面に示された例にハイパーリンクが含まれているためです。「ウェブ履歴」はアクセスしたページの一覧などを意味し、本拡張機能は訪問履歴を取得する機能を持たないため選択しません。これは画面の定義と実装に基づく判断であり、Google がブックマークをこの種別に分類すると明示したものではありません。審査で指摘を受けた場合や定義が変更された場合は再確認し、必要に応じて[公式サポート](https://support.google.com/chrome_webstore/contact/one_stop_support)に問い合わせます。
 
 次の趣旨の確認項目は、内容を読んだうえで開発者がチェックします。いずれも現在の実装とプライバシーポリシーに合っています。
 
@@ -64,7 +64,7 @@ https://github.com/yanoryuichi/bookmark-bar-workspaces/blob/main/PRIVACY.md
 
 ## 4. 公開設定
 
-| 項目       | 設定案       | 理由                                                                |
+| 項目       | 設定内容     | 理由                                                                |
 | ---------- | ------------ | ------------------------------------------------------------------- |
 | 公開範囲   | 公開         | 誰でも検索してインストールできるようにするため                      |
 | 対象地域   | すべての地域 | 海外の日本語利用者も使えるため。UI が日本語だけであることは掲載済み |
@@ -73,24 +73,37 @@ https://github.com/yanoryuichi/bookmark-bar-workspaces/blob/main/PRIVACY.md
 
 ## 5. 審査担当者向けのテスト手順
 
-任意の項目ですが、初期設定が必要な拡張機能なので記載します。
+初期設定が必要な拡張機能なので記載します。ログインは不要なため、ユーザー名とパスワードは空欄にし、追加の手順（500 文字以内）に以下を入力します。個々の操作は実機テスト済みですが、この文面どおりに通した再テストは行っていません。
 
 ```text
-No login needed. UI is Japanese.
-1. Add a bookmark to the bar. In "Other bookmarks", create folder WS with subfolders A (empty) and B (with a bookmark).
+No login needed. Japanese UI. Use a clean Chrome profile with test bookmarks.
+
+1. Show the bookmark bar and add a bookmark. In "Other bookmarks", create WS with subfolders A (empty), B (with a bookmark).
 2. Click the extension icon > 内容を確認する > 同意して始める.
-3. Select WS, then A. Click 設定を保存.
-4. Click the icon > B. B's bookmark appears on the bar. Select A to switch back.
-5. Restore: バックアップ・復元 > pick a backup > 選択したバックアップから復元 > check 内容を確認しました > 復元を実行.
+3. Select WS as storage folder, A as current workspace. Click 設定を保存.
+4. Click the icon > B. Verify B's bookmark appears on the bar. Switch back to A.
+5. Open settings > バックアップ・復元 > select a backup > 選択したバックアップから復元 > check 内容を確認しました > 復元を実行.
 ```
 
 ## 6. 最終確認と申請
 
-- [ ] ダッシュボードの入力内容が、この文書、[STORE_LISTING.md](STORE_LISTING.md)、[PRIVACY.md](../PRIVACY.md) と一致している
-- [ ] ストアのプレビューで、説明文と画像が正しく表示される
-- [ ] 公開範囲、対象地域、データの使用の申告を開発者が確認した
-- [ ] 審査の申請を確認する画面で、審査通過後に自動で公開するチェックを外した
-- [ ] 審査待ちになったことを確認し、申請日を #9 に記録した
+- [x] ダッシュボードの入力内容を、この文書、[STORE_LISTING.md](STORE_LISTING.md)、[PRIVACY.md](../PRIVACY.md) と照合した
+- [x] ダッシュボードの掲載情報で説明文、アイコン、スクリーンショット 4 枚の登録を確認した
+- [x] 公開範囲、対象地域、データの使用の申告方針を確認した
+- [x] 審査の申請を確認する画面で、審査通過後に自動で公開するチェックを外した
+- [x] 審査のための送信が完了し、審査待ちになったことを確認した
+
+## 7. 初回申請の記録
+
+- 申請日：2026-12-24（日本時間）
+- バージョン：0.1.0
+- 申請直後のステータス：審査待ち
+- 公開方法：審査通過後に手動公開
+- 申請記録：[Issue #9](https://github.com/yanoryuichi/bookmark-bar-workspaces/issues/9)
+
+パッケージ画面でバージョン 0.1.0、権限 `bookmarks` と `storage` を確認しました。送信完了画面には、後から公開するアイテムの有効期限が審査合格後 30 日である旨が表示されました。
+
+プライバシーの入力後の各欄、テスト手順の入力後の全文、掲載 URL の末尾はスクリーンショットで再確認していません。上記は申請時に使用した入力方針と、申請完了画面で確認した事実の記録です。独立したストアのプレビューは未確認です。公開前に確認可能な掲載内容を確認し、公開後にストアの実際の表示とインストール・動作を確認します。
 
 手動公開では、審査の通過後 30 日以内に公開します。期限を過ぎると下書きに戻り、再申請が必要です（[公式資料](https://developer.chrome.com/docs/webstore/publish)）。
 
