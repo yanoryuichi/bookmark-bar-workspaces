@@ -104,7 +104,7 @@ tests/
 └── *.test.ts        自動テスト
 ```
 
-実際のブラウザーでの確認手順は [docs/MANUAL_TEST.md](docs/MANUAL_TEST.md) に、Chrome ウェブストアの掲載情報とスクリーンショットの撮影手順は [docs/STORE_LISTING.md](docs/STORE_LISTING.md) にあります。
+実際のブラウザーでの確認手順は [docs/MANUAL_TEST.md](docs/MANUAL_TEST.md) に、Chrome ウェブストアの掲載情報とスクリーンショットの撮影手順は [docs/STORE_LISTING.md](docs/STORE_LISTING.md) に、リリース用パッケージの確認記録は [docs/RELEASE_0.1.0.md](docs/RELEASE_0.1.0.md) にあります。
 
 ## フィードバック
 
